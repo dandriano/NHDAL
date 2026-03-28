@@ -13,15 +13,26 @@ namespace NHDAL
     /// </summary>
     public class UnitOfWorkFactory : IUnitOfWorkFactory, IDisposable
     {
-        private readonly UnitOfWorkFactoryOptions _options;
-        private readonly ISessionFactory _sessionFactory;
+        private readonly IDisposable? _optionsToken;
+        private UnitOfWorkFactoryOptions _options;
+        private ISessionFactory _sessionFactory;
 
-        public UnitOfWorkFactory(IOptions<UnitOfWorkFactoryOptions> options)
+        public UnitOfWorkFactory(IOptionsMonitor<UnitOfWorkFactoryOptions> options)
         {
-            _options = options.Value;
-            _sessionFactory = ConfigurationExtensions.CreateConfiguration(_options)
-                                                     .BuildSessionFactory();
+            _options = options.CurrentValue;
+            _optionsToken = options.OnChange(ReBuildSessionFactory);
+            _sessionFactory = _options.ToConfiguration().BuildSessionFactory();
         }
+
+        private void ReBuildSessionFactory(UnitOfWorkFactoryOptions options)
+        {
+            if (_options.Equals(options))
+                return;
+            
+            _sessionFactory = options.ToConfiguration().BuildSessionFactory();
+            _options = options;
+        }
+
         public IUnitOfWork OpenUnitOfWork()
             => new UnitOfWork(_sessionFactory.OpenSession());
 
@@ -40,12 +51,13 @@ namespace NHDAL
         }
         public void BuildSchema()
         {
-            new SchemaExport(ConfigurationExtensions.CreateConfiguration(_options)).Create(false, true);
+            new SchemaExport(_options.ToConfiguration()).Create(false, true);
         }
 
         public void Dispose()
         {
             _sessionFactory.Dispose();
+            _optionsToken?.Dispose();
         }
     }
 }
