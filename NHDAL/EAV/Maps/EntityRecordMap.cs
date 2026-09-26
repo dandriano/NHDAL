@@ -1,11 +1,12 @@
-using NHDAL.Tests.Domains.EAV.Entities;
+using NHDAL.Json;
+using NHDAL.EAV.Entities;
 using NHibernate.Mapping.ByCode;
 using NHibernate.Mapping.ByCode.Conformist;
 using NHibernate.Type;
 using System;
 using System.Collections.Generic;
 
-namespace NHDAL.Tests.Domains.EAV.Maps
+namespace NHDAL.EAV.Maps
 {
     public class EntityRecrodMap : ClassMapping<EntityRecord>
     {
@@ -18,7 +19,7 @@ namespace NHDAL.Tests.Domains.EAV.Maps
             OptimisticLock(OptimisticLockMode.Version);
             DynamicUpdate(true);
 
-            Id(x => x.Id, map => { map.Column("\"id\""); map.Generator(Generators.GuidComb); map.UnsavedValue(Guid.Empty); });
+            Id(x => x.Id, map => { map.Column("\"id\""); map.Generator(new NativeGuidGeneratorDef()); map.UnsavedValue(Guid.Empty); });
             Version(x => x.Timestamp, map =>
             {
                 map.Column("\"version\"");
@@ -28,6 +29,7 @@ namespace NHDAL.Tests.Domains.EAV.Maps
             });
 
             Property(x => x.ProjectId, map => { map.Column("\"project_id\""); map.NotNullable(true); });
+            // Attribute DTOs remain one JSONB document; additions and removals rewrite that payload.
             Property(x => x.AttributeMap, map =>
             {
                 map.Column(c =>

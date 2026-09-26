@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Options;
 using NHDAL.Interfaces;
+using NHDAL.Misc;
 using NHibernate;
 using NHibernate.Tool.hbm2ddl;
 using System;
@@ -28,7 +29,7 @@ namespace NHDAL
         {
             if (_options.Equals(options))
                 return;
-            
+
             _sessionFactory = options.ToConfiguration().BuildSessionFactory();
             _options = options;
         }

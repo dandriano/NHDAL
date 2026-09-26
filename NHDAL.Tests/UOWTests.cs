@@ -1,9 +1,9 @@
 ﻿using Microsoft.Extensions.DependencyInjection;
 using NHDAL.Tests.Domains;
-using NHDAL.Tests.Domains.EAV.Entities;
+using NHDAL.EAV;
+using NHDAL.EAV.Entities;
 using NHDAL.Tests.Domains.Relative.Entities;
 using NHibernate;
-using NHibernate.Envers.Query;
 using NUnit.Framework;
 using System;
 using System.Collections.Generic;
@@ -98,6 +98,7 @@ namespace NHDAL.Tests
 
             using (ctx)
             {
+                ctx.MergeMany(attributes);
                 ctx.MergeMany(types);
                 ctx.Commit();
             }
@@ -115,26 +116,108 @@ namespace NHDAL.Tests
                 Assert.Multiple(() =>
                 {
                     Assert.That(ctx.Query<Entity>().ToList(), Has.Count.EqualTo(types.Count));
-                    Assert.That(ctx.Query<Domains.EAV.Entities.Attribute>().ToList(), Has.Count.EqualTo(attributes.Count));
+                    Assert.That(ctx.Query<NHDAL.EAV.Entities.Attribute>().ToList(), Has.Count.EqualTo(attributes.Count));
                     Assert.That(ctx.Query<EntityRecord>().ToList(), Has.Count.EqualTo(records.Count));
                 });
+            }
+        }
 
-                var audit = ctx.GetAuditReader();
-                var auditedRecord = records.First();
+        [Test]
+        public void EAV_RelationsReloadByRecordIdAndMaterializeCycles()
+        {
+            var userType = new Entity { Name = "User", Description = "Mapped user" };
+            var postType = new Entity { Name = "Post", Description = "Mapped post" };
+            var commentType = new Entity { Name = "Comment", Description = "Mapped comment" };
+            var nameAttribute = new NHDAL.EAV.Entities.Attribute
+            {
+                Name = "name",
+                ValueType = "string"
+            };
+            var textAttribute = new NHDAL.EAV.Entities.Attribute
+            {
+                Name = "text",
+                ValueType = "string"
+            };
+            var postsAttribute = new NHDAL.EAV.Entities.Attribute
+            {
+                Name = "posts",
+                ValueType = "reference",
+                TargetEntityType = postType
+            };
+            var authorAttribute = new NHDAL.EAV.Entities.Attribute
+            {
+                Name = "author",
+                ValueType = "reference",
+                TargetEntityType = userType
+            };
+            userType.EntityAttributes.Add(new NHDAL.EAV.Entities.EntityAttribute { EntityType = userType, Attribute = nameAttribute });
+            userType.EntityAttributes.Add(new NHDAL.EAV.Entities.EntityAttribute { EntityType = userType, Attribute = postsAttribute, Cardinality = "Many" });
+            postType.EntityAttributes.Add(new NHDAL.EAV.Entities.EntityAttribute { EntityType = postType, Attribute = textAttribute });
+            postType.EntityAttributes.Add(new NHDAL.EAV.Entities.EntityAttribute { EntityType = postType, Attribute = authorAttribute, Cardinality = "One" });
 
-                var revFromVersion = audit.GetRevisionNumberForDate(auditedRecord.Timestamp);
-                var revFromNow = audit.GetRevisionNumberForDate(DateTime.UtcNow);
-                // var historyRecord = audit.Find<EntityRecord>(auditedRecord, revFromVersion);
-                var historyRecord = audit.CreateQuery()
-                    .ForEntitiesAtRevision<EntityRecord>(revFromVersion)
-                    .Add(AuditEntity.Id().Eq(auditedRecord.Id))
-                    .Single();
+            EntityRecord userRecord = null!;
+            EntityRecord postRecord = null!;
 
+            if (!_db.TryOpenUnitOfWork(out var ctx))
+            {
+                Assert.Fail();
+                return;
+            }
+
+            using (ctx)
+            {
+                ctx.MergeMany(new[] { userType, postType, commentType });
+                ctx.MergeMany(new[] { nameAttribute, textAttribute, postsAttribute, authorAttribute });
+
+                var projectId = Guid.NewGuid();
+                userRecord = new EntityRecord { ProjectId = projectId, EntityType = userType };
+                postRecord = new EntityRecord { ProjectId = projectId, EntityType = postType };
+                userRecord.AttributeMap.Add(new AttributeRecord { AttributeId = nameAttribute.Id, Value = "reader" });
+                postRecord.AttributeMap.Add(new AttributeRecord { AttributeId = textAttribute.Id, Value = "a post" });
+                userRecord = ctx.Merge(userRecord);
+                postRecord = ctx.Merge(postRecord);
+
+                Assert.That(userRecord.Id, Is.Not.EqualTo(Guid.Empty));
+                Assert.That(postRecord.Id, Is.Not.EqualTo(Guid.Empty));
+                userRecord.RelationMap.Add(new EntityRecordRelation(postsAttribute.Id, postRecord.Id));
+                postRecord.RelationMap.Add(new EntityRecordRelation(authorAttribute.Id, userRecord.Id));
+                ctx.Commit();
+            }
+
+            if (!_db.TryOpenUnitOfWork(out ctx))
+            {
+                Assert.Fail();
+                return;
+            }
+
+            using (ctx)
+            {
+                var materializer = new EavMaterializationContext(ctx, userRecord.ProjectId);
+                var materializedUser = materializer.Load(userRecord.Id);
+                var materializedPost = materializer.Fetch(materializedUser, postsAttribute.Id).Single();
+                var materializedAuthor = materializer.Fetch(materializedPost, authorAttribute.Id).Single();
                 Assert.Multiple(() =>
                 {
-                    Assert.That(revFromVersion, Is.EqualTo(revFromNow));
-                    Assert.That(auditedRecord.Id, Is.EqualTo(historyRecord.Id));
+                    Assert.That(materializedUser.GetValue<string>(nameAttribute.Id), Is.EqualTo("reader"));
+                    Assert.That(materializedPost.GetValue<string>(textAttribute.Id), Is.EqualTo("a post"));
+                    Assert.That(materializedAuthor, Is.SameAs(materializedUser));
                 });
+
+                materializedUser.SetValue(nameAttribute.Id, "updated reader");
+                materializer.Save(materializedUser);
+                ctx.Commit();
+            }
+
+            if (!_db.TryOpenUnitOfWork(out ctx))
+            {
+                Assert.Fail();
+                return;
+            }
+
+            using (ctx)
+            {
+                var reloaded = new EavMaterializationContext(ctx, userRecord.ProjectId).Load(userRecord.Id);
+                Assert.That(reloaded.GetValue<string>(nameAttribute.Id), Is.EqualTo("updated reader"));
             }
         }
         [Test]

@@ -1,6 +1,5 @@
 using NHDAL.Interfaces;
 using NHibernate;
-using NHibernate.Envers;
 using NHibernate.Persister.Entity;
 using System.Collections.Generic;
 using System.Linq;
@@ -71,7 +70,7 @@ namespace NHDAL
         public IQueryOver<TEntity, TEntity> QueryOver<TEntity>() where TEntity : class
         {
             EnsureTransaction();
-            return _session.QueryOver<TEntity>();   
+            return _session.QueryOver<TEntity>();
         }
         public bool Contains(object obj)
             => _session.Contains(obj);
@@ -106,7 +105,7 @@ namespace NHDAL
         {
             var result = new List<TEntity>();
 
-            foreach (TEntity item in entities)
+            foreach (var item in entities)
                 result.Add(Merge(item));
 
             return result;
@@ -131,7 +130,7 @@ namespace NHDAL
         {
             var result = new List<TEntity>();
 
-            foreach (TEntity item in entities)
+            foreach (var item in entities)
                 result.Add(await MergeAsync(item, cancellationToken).ConfigureAwait(false));
 
             return result;
@@ -153,10 +152,6 @@ namespace NHDAL
             {
                 _session.Dispose();
             }
-        }
-        public IAuditReader GetAuditReader()
-        {
-            return AuditReaderFactory.Get(_session);
         }
     }
 }

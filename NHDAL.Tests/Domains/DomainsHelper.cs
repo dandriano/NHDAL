@@ -1,5 +1,6 @@
-﻿using NHDAL.Tests.Domains.EAV.Entities;
+﻿using NHDAL.EAV.Entities;
 using NHDAL.Tests.Domains.Relative.Entities;
+using EavAttribute = NHDAL.EAV.Entities.Attribute;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -81,7 +82,7 @@ namespace NHDAL.Tests.Domains
 
             return (users, posts, comments);
         }
-        public static (List<Entity> types, List<EAV.Entities.Attribute> attributes, List<EntityRecord> records) GenerateEAVDomainData()
+        public static (List<Entity> types, List<EavAttribute> attributes, List<EntityRecord> records) GenerateEAVDomainData()
         {
             // entity types definitions
             var locationType = new Entity
@@ -99,17 +100,16 @@ namespace NHDAL.Tests.Domains
             var types = new List<Entity> { locationType, connectionType };
 
             // attribute type definitions
-            var nameAttr = new EAV.Entities.Attribute { Name = "name", ValueType = "string", DisplayName = "Name", EntityType = locationType };
-            var weightAttr = new EAV.Entities.Attribute { Name = "weight", ValueType = "float", DisplayName = "Weight / Length", EntityType = connectionType };
-            var srcAttr = new EAV.Entities.Attribute { Name = "sourceId", ValueType = "string", DisplayName = "From Vertex ID", EntityType = connectionType };
-            var tgtAttr = new EAV.Entities.Attribute { Name = "targetId", ValueType = "string", DisplayName = "To Vertex ID", EntityType = connectionType };
+            var nameAttr = new EavAttribute { Name = "name", ValueType = "string", DisplayName = "Name" };
+            var weightAttr = new EavAttribute { Name = "weight", ValueType = "float", DisplayName = "Weight / Length" };
+            var srcAttr = new EavAttribute { Name = "sourceId", ValueType = "string", DisplayName = "From Vertex ID" };
+            var tgtAttr = new EavAttribute { Name = "targetId", ValueType = "string", DisplayName = "To Vertex ID" };
 
-            // wire inverse collections
-            var attributes = new List<EAV.Entities.Attribute> { nameAttr, weightAttr, srcAttr, tgtAttr };
-            foreach (var attribute in attributes)
-            {
-                attribute.EntityType.Attributes.Add(attribute);
-            }
+            var attributes = new List<EavAttribute> { nameAttr, weightAttr, srcAttr, tgtAttr };
+            locationType.EntityAttributes.Add(new EntityAttribute { EntityType = locationType, Attribute = nameAttr });
+            connectionType.EntityAttributes.Add(new EntityAttribute { EntityType = connectionType, Attribute = weightAttr });
+            connectionType.EntityAttributes.Add(new EntityAttribute { EntityType = connectionType, Attribute = srcAttr });
+            connectionType.EntityAttributes.Add(new EntityAttribute { EntityType = connectionType, Attribute = tgtAttr });
 
             // create sample "project": a graph structure
             var projectId = Guid.NewGuid();
@@ -166,7 +166,7 @@ namespace NHDAL.Tests.Domains
         }
 
         private static EntityRecord CreateConnection(Guid projectId, Entity connectionType, EntityRecord from, EntityRecord to, float weightValue,
-            EAV.Entities.Attribute weight, EAV.Entities.Attribute source, EAV.Entities.Attribute target)
+            EavAttribute weight, EavAttribute source, EavAttribute target)
         {
             var edge = new EntityRecord { ProjectId = projectId, EntityType = connectionType };
 
